@@ -1,104 +1,67 @@
-import type { Movie, TVShow, RankingItem } from '@/types'
+import type { MediaItem, RankingItem } from '@/types'
+import { MIN_VOTES_TOP_RATED } from './api'
+import { mediaTitle, releaseYear } from './media'
 
-const MINIMUM_VOTE_COUNT = 200
-
-function isMovie(item: Movie | TVShow): item is Movie {
-  return 'title' in item
-}
-
-function extractRankingItem(item: Movie | TVShow): RankingItem {
-  const isMovieItem = isMovie(item)
-  const title = isMovieItem ? item.title : item.name
-  const year = isMovieItem ? item.release_date : item.first_air_date
-  const yearStr = year ? year.split('-')[0] : 'N/A'
-
+export function toRankingItem(item: MediaItem): RankingItem {
   return {
     id: item.id,
-    title,
+    title: mediaTitle(item),
     rating: item.vote_average,
     voteCount: item.vote_count,
-    year: parseInt(yearStr, 10) || 0,
+    year: releaseYear(item),
     posterPath: item.poster_path,
   }
 }
 
 /**
- * Get top-rated titles with a minimum vote count threshold
- * Ensures titles with 2 votes at 10.0 don't rank #1
+ * Top-rated titles with a minimum vote count, so 2 votes at 10.0 never rank #1.
+ * The API is also asked for `vote_count.gte`; this keeps the rule if it ever is not.
  */
-export function getTopRated(items: (Movie | TVShow)[], limit: number = 20): RankingItem[] {
+export function getTopRated(items: MediaItem[], limit: number = 20): RankingItem[] {
   return items
-    .filter((item) => item.vote_count >= MINIMUM_VOTE_COUNT)
-    .map(extractRankingItem)
-    .sort((a, b) => {
-      if (b.rating !== a.rating) {
-        return b.rating - a.rating
-      }
-      return b.voteCount - a.voteCount
-    })
+    .filter((item) => item.vote_count >= MIN_VOTES_TOP_RATED)
+    .map(toRankingItem)
+    .sort((a, b) => b.rating - a.rating || b.voteCount - a.voteCount)
     .slice(0, limit)
 }
 
-/**
- * Get most popular titles based on popularity score and vote count
- */
-export function getMostPopular(items: (Movie | TVShow)[], limit: number = 20): RankingItem[] {
-  return items
-    .map((item) => ({
-      ...extractRankingItem(item),
-      popularity: 'popularity' in item ? item.popularity : 0,
-    }))
-    .sort((a, b) => {
-      if (b.popularity !== a.popularity) {
-        return b.popularity - a.popularity
-      }
-      return b.voteCount - a.voteCount
-    })
+/** Most popular titles by TMDB popularity, vote count as tiebreaker. */
+export function getMostPopular(items: MediaItem[], limit: number = 20): RankingItem[] {
+  return [...items]
+    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || b.vote_count - a.vote_count)
     .slice(0, limit)
-    .map(({ popularity, ...rest }) => rest)
+    .map(toRankingItem)
 }
 
-/**
- * Calculate genre distribution from items
- */
 export function getGenreDistribution(
-  items: (Movie | TVShow)[],
+  items: MediaItem[],
   genreMap: Map<number, string>,
 ): Array<{ name: string; count: number }> {
   const distribution = new Map<string, number>()
 
   for (const item of items) {
-    for (const genreId of item.genre_ids) {
+    for (const genreId of item.genre_ids ?? []) {
       const genreName = genreMap.get(genreId)
       if (genreName) {
-        distribution.set(genreName, (distribution.get(genreName) || 0) + 1)
+        distribution.set(genreName, (distribution.get(genreName) ?? 0) + 1)
       }
     }
   }
 
   return Array.from(distribution.entries())
     .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 }
 
-/**
- * Calculate average rating by release year
- */
-export function getRatingByYear(items: (Movie | TVShow)[]): Array<{ year: number; avgRating: number; count: number }> {
+/** Average rating by release year; titles without votes are left out (0.0 is "no data"). */
+export function getRatingByYear(items: MediaItem[]): Array<{ year: number; avgRating: number; count: number }> {
   const yearData = new Map<number, { total: number; count: number }>()
 
   for (const item of items) {
-    const isMovieItem = isMovie(item)
-    const dateStr = isMovieItem ? item.release_date : item.first_air_date
-    const year = dateStr ? parseInt(dateStr.split('-')[0], 10) : null
-
-    if (year && year > 0) {
-      const current = yearData.get(year) || { total: 0, count: 0 }
-      yearData.set(year, {
-        total: current.total + item.vote_average,
-        count: current.count + 1,
-      })
-    }
+    const year = releaseYear(item)
+    if (year <= 0 || item.vote_count === 0) continue
+    const current = yearData.get(year) ?? { total: 0, count: 0 }
+    yearData.set(year, { total: current.total + item.vote_average, count: current.count + 1 })
   }
 
   return Array.from(yearData.entries())

@@ -1,92 +1,98 @@
-import { useEffect, useState } from 'react'
-import { searchMovies, searchTV } from '@/lib/api'
+import { useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { search } from '@/lib/api'
+import { useI18n } from '@/i18n/context'
+import { usePagedQuery } from '@/hooks/useQuery'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { PosterCard } from '@/components/PosterCard'
 import { LoadingState } from '@/components/LoadingState'
 import { ErrorState } from '@/components/ErrorState'
 import { SearchInput } from '@/components/SearchInput'
-import type { Movie, TVShow } from '@/types'
+import { LoadMore } from '@/components/RankingPage'
+import type { MediaType } from '@/types'
 
 export function Search() {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<(Movie | TVShow)[]>([])
-  const [mediaType, setMediaType] = useState<'movie' | 'tv'>('movie')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [hasSearched, setHasSearched] = useState(false)
+  const { t, lang, formatNumber } = useI18n()
+  // Query and type live in the URL: shareable links and working back/forward.
+  const [params, setParams] = useSearchParams()
+  const query = params.get('q') ?? ''
+  const mediaType: MediaType = params.get('type') === 'tv' ? 'tv' : 'movie'
+  const trimmed = query.trim()
+  useDocumentTitle(trimmed ? `${t('search.title')}: ${trimmed}` : t('search.title'))
 
-  useEffect(() => {
-    if (!query.trim()) {
-      setResults([])
-      setHasSearched(false)
-      setError(null)
-      return
-    }
+  const update = (next: { q?: string; type?: MediaType }) => {
+    const q = next.q ?? query
+    const type = next.type ?? mediaType
+    const out = new URLSearchParams()
+    if (q) out.set('q', q)
+    if (type === 'tv') out.set('type', 'tv')
+    // Typing replaces the history entry; switching type adds one.
+    setParams(out, { replace: next.q !== undefined })
+  }
 
-    const performSearch = async () => {
-      try {
-        setLoading(true)
-        setError(null)
-        setHasSearched(true)
-
-        const response = mediaType === 'movie' ? await searchMovies(query, 1) : await searchTV(query, 1)
-        setResults(response.results.slice(0, 20))
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Search failed')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    performSearch()
-  }, [query, mediaType])
+  const results = usePagedQuery(
+    trimmed ? `search:${mediaType}:${trimmed}:${lang}` : null,
+    useCallback(
+      (page: number, signal: AbortSignal) => search(mediaType, trimmed, page, { language: lang, signal }),
+      [mediaType, trimmed, lang],
+    ),
+  )
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 md:py-8">
+    <div className="mx-auto max-w-7xl px-4 py-6 md:py-8">
       <div className="mb-8">
-        <h1 className="text-3xl md:text-4xl font-bold mb-6">Search</h1>
+        <h1 className="mb-6 text-3xl font-bold md:text-4xl">{t('search.title')}</h1>
 
-        <SearchInput value={query} onChange={setQuery} placeholder="Search for movies or TV shows..." />
+        <SearchInput
+          value={query}
+          onChange={(q) => update({ q })}
+          placeholder={t('search.placeholder')}
+          label={t('search.label')}
+          clearLabel={t('search.clear')}
+        />
 
-        {/* Media Type Toggle */}
-        <div className="flex gap-2 mt-4">
+        <div className="mt-4 flex gap-2">
           {(['movie', 'tv'] as const).map((type) => (
             <button
               key={type}
-              onClick={() => setMediaType(type)}
-              className={`px-4 py-2 rounded font-semibold transition ${
+              type="button"
+              aria-pressed={mediaType === type}
+              onClick={() => update({ type })}
+              className={`rounded px-4 py-2 font-semibold transition ${
                 mediaType === type ? 'bg-primary text-white' : 'bg-slate-700 hover:bg-slate-600'
               }`}
             >
-              {type === 'movie' ? 'Movies' : 'TV Shows'}
+              {t(type === 'movie' ? 'media.movie' : 'media.tv')}
             </button>
           ))}
         </div>
       </div>
 
-      {error && <ErrorState error={error} onRetry={() => setQuery(query)} />}
-
-      {!hasSearched && (
-        <div className="text-center py-12">
-          <p className="text-slate-400 text-lg">Enter a search term to find movies and TV shows</p>
-        </div>
-      )}
-
-      {hasSearched && loading && <LoadingState />}
-
-      {hasSearched && !loading && results.length === 0 && (
-        <div className="text-center py-12">
-          <p className="text-slate-400 text-lg">No results found for "{query}"</p>
-        </div>
-      )}
-
-      {results.length > 0 && !loading && (
+      {!trimmed ? (
+        <p className="py-12 text-center text-lg text-slate-400">{t('search.prompt')}</p>
+      ) : results.error && results.items.length === 0 ? (
+        <ErrorState error={results.error} onRetry={results.retry} />
+      ) : results.initialLoading ? (
+        <LoadingState count={10} />
+      ) : results.items.length === 0 ? (
+        <p className="py-12 text-center text-lg text-slate-400">{t('search.noResults', { query: trimmed })}</p>
+      ) : (
         <>
-          <p className="text-slate-400 mb-6">Found {results.length} results</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 md:gap-6">
-            {results.map((item) => (
+          <p className="mb-6 text-slate-400">{t('search.found', { total: formatNumber(results.totalResults) })}</p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:gap-6 lg:grid-cols-4 xl:grid-cols-5">
+            {results.items.map((item) => (
               <PosterCard key={item.id} item={item} />
             ))}
           </div>
+          <LoadMore
+            shown={results.items.length}
+            total={results.totalResults}
+            hasMore={results.hasMore}
+            loading={results.loading}
+            error={results.error}
+            onLoadMore={results.loadMore}
+            onRetry={results.retry}
+          />
         </>
       )}
     </div>

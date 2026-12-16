@@ -1,126 +1,153 @@
-import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { Star, Calendar, Clock, ArrowLeft } from 'lucide-react'
-import { getMovieDetails, getTVDetails, getImageUrl } from '@/lib/api'
-import { LoadingState } from '@/components/LoadingState'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Calendar, Clock, PlayCircle, Star, Tv } from 'lucide-react'
+import { getDetails, getImageUrl } from '@/lib/api'
+import { isMovie, mediaTitle, pickTrailer, releaseYear } from '@/lib/media'
+import { useI18n } from '@/i18n/context'
+import { useQuery } from '@/hooks/useQuery'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { ErrorState } from '@/components/ErrorState'
-import type { Movie, TVShow } from '@/types'
+import { TmdbImage } from '@/components/TmdbImage'
+import type { MediaType } from '@/types'
+
+function parseParams(mediaType: string | undefined, id: string | undefined): { type: MediaType; id: number } | null {
+  if (mediaType !== 'movie' && mediaType !== 'tv') return null
+  const numericId = Number(id)
+  if (!Number.isInteger(numericId) || numericId <= 0) return null
+  return { type: mediaType, id: numericId }
+}
+
+function DetailsSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl animate-pulse px-4 py-6 md:py-8" aria-busy="true">
+      <div className="mb-6 h-5 w-20 rounded bg-slate-700" />
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-4 md:gap-8">
+        <div className="mx-auto aspect-[2/3] w-2/3 rounded-lg bg-slate-700 md:w-full" />
+        <div className="space-y-4 md:col-span-3">
+          <div className="h-10 w-2/3 rounded bg-slate-700" />
+          <div className="h-6 w-1/3 rounded bg-slate-700" />
+          <div className="h-24 rounded bg-slate-700" />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function Details() {
-  const { mediaType, id } = useParams<{ mediaType: string; id: string }>()
+  const params = useParams<{ mediaType: string; id: string }>()
   const navigate = useNavigate()
-  const [item, setItem] = useState<Movie | TVShow | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { t, lang, formatNumber } = useI18n()
+  const target = parseParams(params.mediaType, params.id)
 
-  const isMovie = mediaType === 'movie'
+  const details = useQuery(target ? `details:${target.type}:${target.id}:${lang}` : null, (signal) =>
+    getDetails(target!.type, target!.id, { language: lang, signal }),
+  )
+  const item = details.data
+  useDocumentTitle(item ? mediaTitle(item) : null)
 
-  useEffect(() => {
-    const fetchDetails = async () => {
-      try {
-        setLoading(true)
-        setError(null)
+  // Opened from a shared link there is no history to go back to.
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/'))
 
-        if (!id) throw new Error('Invalid item ID')
-
-        const details = isMovie ? await getMovieDetails(parseInt(id, 10)) : await getTVDetails(parseInt(id, 10))
-        setItem(details)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load details')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchDetails()
-  }, [id, isMovie])
-
-  if (loading)
+  if (!target || details.error?.includes('404')) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-6 md:py-8">
-        <LoadingState />
+      <div className="mx-auto max-w-7xl px-4 py-12 text-center">
+        <p className="mb-4 text-slate-400">{t('details.notFound')}</p>
+        <Link to="/" className="text-primary-light hover:underline">
+          {t('nav.dashboard')}
+        </Link>
       </div>
     )
+  }
+  if (details.error) return <ErrorState error={details.error} onRetry={details.retry} />
+  if (details.loading || !item) return <DetailsSkeleton />
 
-  if (error) return <ErrorState error={error} onRetry={() => window.location.reload()} />
-
-  if (!item)
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-6 md:py-8 text-center">
-        <p className="text-slate-400">Item not found</p>
-      </div>
-    )
-
-  const isMovieItem = 'title' in item
-  const title = isMovieItem ? item.title : item.name
-  const dateStr = isMovieItem ? item.release_date : item.first_air_date
-  const year = dateStr ? dateStr.split('-')[0] : 'N/A'
-  const runtime = isMovieItem ? item.runtime : item.episode_run_time?.[0]
-  const posterUrl = getImageUrl(item.poster_path, 'w500')
-  const backdropUrl = getImageUrl(item.backdrop_path, 'original')
-  const cast = item.credits?.cast?.slice(0, 6) || []
+  const title = mediaTitle(item)
+  const year = releaseYear(item)
+  const runtime = isMovie(item) ? item.runtime : item.episode_run_time?.[0]
+  const seasons = isMovie(item) ? undefined : item.number_of_seasons
+  const backdropUrl = getImageUrl(item.backdrop_path, 'w1280')
+  const cast = item.credits?.cast?.slice(0, 12) ?? []
+  const trailer = pickTrailer(item.videos?.results)
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900">
-      {/* Backdrop */}
+    <div className="min-h-full bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900">
       {backdropUrl && (
-        <div className="relative h-64 md:h-96 overflow-hidden">
-          <img src={backdropUrl} alt={title} className="w-full h-full object-cover opacity-60" />
+        <div className="relative h-56 overflow-hidden md:h-96">
+          <img src={backdropUrl} alt="" className="h-full w-full object-cover opacity-60" />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-slate-900" />
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 py-6 md:py-8">
+      <div className="mx-auto max-w-7xl px-4 py-6 md:py-8">
         <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-slate-400 hover:text-white mb-6 transition"
+          type="button"
+          onClick={goBack}
+          className="mb-6 flex items-center gap-2 text-slate-400 transition hover:text-white"
         >
-          <ArrowLeft size={20} />
-          Back
+          <ArrowLeft size={20} aria-hidden />
+          {t('details.back')}
         </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 md:gap-8">
-          {/* Poster */}
-          <div className="md:col-span-1">
-            {posterUrl ? (
-              <img src={posterUrl} alt={title} className="w-full rounded-lg shadow-2xl" />
-            ) : (
-              <div className="w-full aspect-[2/3] bg-slate-700 rounded-lg flex items-center justify-center text-slate-400">
-                No poster
-              </div>
-            )}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-4 md:gap-8">
+          <div className="mx-auto w-2/3 sm:w-1/2 md:col-span-1 md:w-full">
+            <TmdbImage
+              path={item.poster_path}
+              size="w500"
+              alt={title}
+              eager
+              fallbackText={t('common.noPoster')}
+              className="w-full rounded-lg shadow-2xl"
+              fallbackClassName="aspect-[2/3] w-full rounded-lg"
+            />
           </div>
 
-          {/* Details */}
           <div className="md:col-span-3">
-            <h1 className="text-3xl md:text-5xl font-bold mb-2">{title}</h1>
+            <h1 className="mb-2 text-3xl font-bold md:text-5xl">{title}</h1>
+            {item.tagline && <p className="mb-4 text-lg text-slate-400 italic">{item.tagline}</p>}
 
-            <div className="flex flex-wrap gap-3 mb-6 text-sm md:text-base">
-              <div className="flex items-center gap-2 bg-amber-500/20 text-amber-300 px-3 py-1 rounded">
-                <Star size={18} fill="currentColor" />
+            <div className="mb-6 flex flex-wrap gap-3 text-sm md:text-base">
+              <span className="flex items-center gap-2 rounded bg-amber-500/20 px-3 py-1 text-amber-300">
+                <Star size={18} fill="currentColor" aria-hidden />
                 <span className="font-semibold">{item.vote_average.toFixed(1)}/10</span>
-              </div>
+              </span>
 
-              <div className="flex items-center gap-2 bg-slate-700 text-slate-300 px-3 py-1 rounded">
-                <Calendar size={18} />
-                <span>{year}</span>
-              </div>
+              <span className="flex items-center gap-2 rounded bg-slate-700 px-3 py-1 text-slate-300">
+                <Calendar size={18} aria-hidden />
+                {year || t('common.na')}
+              </span>
 
-              {runtime && (
-                <div className="flex items-center gap-2 bg-slate-700 text-slate-300 px-3 py-1 rounded">
-                  <Clock size={18} />
-                  <span>{runtime} min</span>
-                </div>
+              {!!runtime && (
+                <span className="flex items-center gap-2 rounded bg-slate-700 px-3 py-1 text-slate-300">
+                  <Clock size={18} aria-hidden />
+                  {t('details.minutes', { count: runtime })}
+                </span>
+              )}
+
+              {!!seasons && (
+                <span className="flex items-center gap-2 rounded bg-slate-700 px-3 py-1 text-slate-300">
+                  <Tv size={18} aria-hidden />
+                  {t('details.seasons', { count: seasons })}
+                </span>
+              )}
+
+              {trailer && (
+                <a
+                  href={`https://www.youtube.com/watch?v=${trailer.key}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 rounded bg-primary px-3 py-1 font-semibold text-white transition hover:bg-primary-light"
+                >
+                  <PlayCircle size={18} aria-hidden />
+                  {t('details.trailer')}
+                </a>
               )}
             </div>
 
-            {/* Genres */}
             {item.genres && item.genres.length > 0 && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-slate-400 mb-2">Genres</h2>
+                <h2 className="mb-2 text-sm font-semibold text-slate-400">{t('details.genres')}</h2>
                 <div className="flex flex-wrap gap-2">
                   {item.genres.map((genre) => (
-                    <span key={genre.id} className="bg-primary/20 text-primary px-3 py-1 rounded-full text-sm">
+                    <span key={genre.id} className="rounded-full bg-primary/20 px-3 py-1 text-sm text-primary-light">
                       {genre.name}
                     </span>
                   ))}
@@ -128,51 +155,47 @@ export function Details() {
               </div>
             )}
 
-            {/* Overview */}
             <div className="mb-8">
-              <h2 className="text-lg font-bold mb-2">Overview</h2>
-              <p className="text-slate-300 leading-relaxed text-sm md:text-base">{item.overview || 'No overview available'}</p>
+              <h2 className="mb-2 text-lg font-bold">{t('details.overview')}</h2>
+              <p className="text-sm leading-relaxed text-slate-300 md:text-base">
+                {item.overview || t('details.noOverview')}
+              </p>
             </div>
 
-            {/* Stats */}
-            <div className="bg-slate-800 rounded-lg p-4 md:p-6 mb-8">
-              <h2 className="text-lg font-bold mb-4">Stats</h2>
-              <div className="grid grid-cols-2 gap-4">
+            <div className="mb-8 rounded-lg bg-slate-800 p-4 md:p-6">
+              <h2 className="mb-4 text-lg font-bold">{t('details.stats')}</h2>
+              <dl className="grid grid-cols-2 gap-4">
                 <div>
-                  <p className="text-slate-400 text-sm">Vote Count</p>
-                  <p className="text-2xl font-bold">{item.vote_count.toLocaleString()}</p>
+                  <dt className="text-sm text-slate-400">{t('details.voteCount')}</dt>
+                  <dd className="text-2xl font-bold">{formatNumber(item.vote_count)}</dd>
                 </div>
                 <div>
-                  <p className="text-slate-400 text-sm">Popularity</p>
-                  <p className="text-2xl font-bold">{item.popularity.toFixed(1)}</p>
+                  <dt className="text-sm text-slate-400">{t('details.popularity')}</dt>
+                  <dd className="text-2xl font-bold">{formatNumber(Math.round(item.popularity * 10) / 10)}</dd>
                 </div>
-              </div>
+              </dl>
             </div>
 
-            {/* Cast */}
             {cast.length > 0 && (
               <div>
-                <h2 className="text-lg font-bold mb-4">Cast</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {cast.map((member) => {
-                    const profileUrl = member.profile_path ? getImageUrl(member.profile_path, 'w342') : null
-                    return (
-                      <div key={member.id} className="bg-slate-800 rounded-lg overflow-hidden">
-                        {profileUrl ? (
-                          <img src={profileUrl} alt={member.name} className="w-full aspect-square object-cover" />
-                        ) : (
-                          <div className="w-full aspect-square bg-slate-700 flex items-center justify-center text-slate-400 text-xs">
-                            No image
-                          </div>
-                        )}
-                        <div className="p-3">
-                          <p className="font-semibold text-sm line-clamp-1">{member.name}</p>
-                          <p className="text-slate-400 text-xs line-clamp-1">{member.character}</p>
-                        </div>
+                <h2 className="mb-4 text-lg font-bold">{t('details.cast')}</h2>
+                <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                  {cast.map((member) => (
+                    <li key={`${member.id}-${member.character}`} className="overflow-hidden rounded-lg bg-slate-800">
+                      <TmdbImage
+                        path={member.profile_path}
+                        size="w185"
+                        alt={member.name}
+                        fallbackText={t('common.noImage')}
+                        className="aspect-[2/3] w-full object-cover"
+                      />
+                      <div className="p-3">
+                        <p className="line-clamp-1 text-sm font-semibold">{member.name}</p>
+                        <p className="line-clamp-1 text-xs text-slate-400">{member.character}</p>
                       </div>
-                    )
-                  })}
-                </div>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>

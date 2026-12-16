@@ -1,4 +1,5 @@
 import { AlertCircle, RefreshCw } from 'lucide-react'
+import { useI18n } from '@/i18n/context'
 
 interface ErrorStateProps {
   error: string
@@ -6,38 +7,38 @@ interface ErrorStateProps {
 }
 
 export function ErrorState({ error, onRetry }: ErrorStateProps) {
+  const { t } = useI18n()
   const isMissingApiKey = error.includes('VITE_TMDB_API_KEY')
 
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-4">
-      <AlertCircle size={48} className="text-error mb-4" />
-      <h2 className="text-xl md:text-2xl font-bold text-slate-100 mb-2">Something went wrong</h2>
+    <div role="alert" className="flex flex-col items-center justify-center px-4 py-12">
+      <AlertCircle size={48} className="mb-4 text-error" aria-hidden />
+      <h2 className="mb-2 text-xl font-bold text-slate-100 md:text-2xl">{t('error.title')}</h2>
 
-      <div className="max-w-md bg-slate-800 rounded-lg p-4 md:p-6 mb-6">
+      <div className="mb-6 max-w-md rounded-lg bg-slate-800 p-4 md:p-6">
         {isMissingApiKey ? (
           <>
-            <p className="text-slate-300 text-sm md:text-base mb-4">
-              To use CineDash, you need to set up your TMDB API key:
-            </p>
-            <ol className="text-slate-400 text-sm space-y-2 mb-4">
-              <li>1. Get a free API key from https://www.themoviedb.org/settings/api</li>
-              <li>2. Create a .env file in the project root</li>
-              <li>3. Add: VITE_TMDB_API_KEY=your_key_here</li>
-              <li>4. Restart the development server</li>
+            <p className="mb-4 text-sm text-slate-300 md:text-base">{t('error.keyIntro')}</p>
+            <ol className="mb-4 list-inside list-decimal space-y-2 text-sm text-slate-400">
+              <li>{t('error.keyStep1')}</li>
+              <li>{t('error.keyStep2')}</li>
+              <li>{t('error.keyStep3')}</li>
+              <li>{t('error.keyStep4')}</li>
             </ol>
           </>
         ) : (
-          <p className="text-slate-300 text-sm md:text-base break-words">{error}</p>
+          <p className="break-words text-sm text-slate-300 md:text-base">{error}</p>
         )}
       </div>
 
       {onRetry && !isMissingApiKey && (
         <button
+          type="button"
           onClick={onRetry}
-          className="flex items-center gap-2 bg-primary hover:bg-primary-light text-white px-6 py-3 rounded-lg font-semibold transition"
+          className="flex items-center gap-2 rounded-lg bg-primary px-6 py-3 font-semibold text-white transition hover:bg-primary-light"
         >
-          <RefreshCw size={18} />
-          Try Again
+          <RefreshCw size={18} aria-hidden />
+          {t('error.retry')}
         </button>
       )}
     </div>

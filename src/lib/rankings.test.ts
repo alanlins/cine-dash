@@ -153,6 +153,11 @@ describe('rankings', () => {
       }
     })
 
+    it('ignores titles without votes (0.0 means no data)', () => {
+      const byYear = getRatingByYear([{ ...mockMovies[0], vote_count: 0, vote_average: 0 }, mockMovies[1]])
+      expect(byYear.find((y) => y.year === 2023)?.avgRating).toBe(9.0)
+    })
+
     it('filters out invalid dates', () => {
       const items: Movie[] = [
         { ...mockMovies[0], release_date: '' },

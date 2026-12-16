@@ -10,6 +10,9 @@ A modern, responsive movies & TV shows stats dashboard built with React, TypeScr
 - **Most Popular**: Find trending content based on popularity metrics
 - **Search**: Search for movies and TV shows with real-time results
 - **Details**: View comprehensive information about any title including synopsis, cast, genres, and ratings
+- **Load more**: Rankings and search results page through TMDB results
+- **Shareable search**: Query and media type live in the URL (`/search?q=matrix&type=tv`)
+- **Portuguese and English**: UI and TMDB data (titles, synopses, genres) follow the chosen language; the first visit follows the browser language
 - **Responsive Design**: Works seamlessly on mobile, tablet, and desktop
 
 ## Tech Stack
@@ -60,7 +63,7 @@ A modern, responsive movies & TV shows stats dashboard built with React, TypeScr
 ```bash
 npm run dev
 ```
-Opens at `http://localhost:5173` (or another port if 5173 is in use)
+Opens at `http://localhost:5174`
 
 **Build for production**:
 ```bash
@@ -99,6 +102,9 @@ src/
 │   ├── LoadingState.tsx # Skeleton loaders
 │   ├── ErrorState.tsx  # Error messages
 │   ├── FilterControls.tsx # Genre/year filters
+│   ├── RankingPage.tsx # Shared Top Rated / Popular list + "load more"
+│   ├── DashboardCharts.tsx # Recharts (lazy-loaded)
+│   ├── TmdbImage.tsx   # Lazy image with placeholder on failure
 │   └── SearchInput.tsx # Debounced search
 ├── pages/              # Page components
 │   ├── Dashboard.tsx   # Trending & charts
@@ -106,8 +112,12 @@ src/
 │   ├── Popular.tsx     # Most popular rankings
 │   ├── Search.tsx      # Search interface
 │   └── Details.tsx     # Title detail view
+├── hooks/
+│   └── useQuery.ts    # Fetch hooks: abort stale requests, paging
+├── i18n/              # pt-BR / en-US messages and provider
 ├── lib/
 │   ├── api.ts         # TMDB API functions
+│   ├── media.ts       # Movie/TV helpers (title, year, trailer)
 │   └── rankings.ts    # Ranking/stats logic
 ├── types/
 │   └── index.ts       # TypeScript definitions
@@ -126,7 +136,7 @@ CineDash uses the [TMDB REST API v3](https://developer.themoviedb.org/docs) with
 - `/discover/movie`, `/discover/tv` - Discover & filter titles
 - `/genre/movie/list`, `/genre/tv/list` - Genre mappings
 - `/search/movie`, `/search/tv` - Search functionality
-- `/movie/{id}`, `/tv/{id}` - Detailed title information (with credits)
+- `/movie/{id}`, `/tv/{id}` - Detailed title information (with credits and videos)
 
 Images are served from `https://image.tmdb.org/t/p/` with configurable sizes.
 
@@ -136,7 +146,9 @@ Images are served from `https://image.tmdb.org/t/p/` with configurable sizes.
 
 - **Client-only**: All TMDB API calls happen directly from the browser (no backend)
 - **Functional components**: Leverages React hooks for state management
-- **Custom ranking logic**: Implements minimum vote threshold for "Top Rated" to avoid low-vote outliers
+- **Custom ranking logic**: "Top Rated" asks TMDB for `vote_count.gte=200` and keeps the same rule client-side, so low-vote outliers never rank
+- **No stale responses**: every request is aborted when filters, query or language change
+- **Code splitting**: one chunk per page; Recharts only loads with the charts
 - **Responsive grid**: Adapts from 2 columns on mobile to 5 on desktop
 
 ### Testing Strategy
@@ -149,12 +161,17 @@ Images are served from `https://image.tmdb.org/t/p/` with configurable sizes.
 
 Strict type safety with interfaces for all data structures. Path alias `@/` is configured for cleaner imports.
 
+## Deployment
+
+Static build (`npm run build` → `dist/`). The build also writes `dist/404.html` (a copy of `index.html`), so hosts that serve a 404 page for unknown paths (DigitalOcean App Platform, GitHub Pages) still open deep links such as `/details/movie/27205`. On DigitalOcean, setting the static site's **Catchall document** to `index.html` makes those links answer 200 instead of 404.
+
+`VITE_TMDB_API_KEY` is embedded in the client bundle at build time: use a TMDB key meant for public, read-only use.
+
 ## Limitations & Future Enhancements
 
-- No pagination UI (loads first page of results)
 - No user authentication or favorites system
 - No offline mode (requires internet connection)
-- Charts render top genres/years only (scalable to full dataset)
+- Charts use a sample of the 60 most popular titles
 
 ## License
 

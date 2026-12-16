@@ -1,3 +1,7 @@
+export type MediaType = 'movie' | 'tv'
+
+export type Language = 'pt-BR' | 'en-US'
+
 export interface Movie {
   id: number
   title: string
@@ -10,8 +14,10 @@ export interface Movie {
   popularity: number
   genre_ids: number[]
   runtime?: number
+  tagline?: string
   genres?: Genre[]
   credits?: Credits
+  videos?: { results: Video[] }
 }
 
 export interface TVShow {
@@ -26,11 +32,17 @@ export interface TVShow {
   popularity: number
   genre_ids: number[]
   episode_run_time?: number[]
+  number_of_seasons?: number
+  tagline?: string
   genres?: Genre[]
   credits?: Credits
+  videos?: { results: Video[] }
 }
 
 export type MediaItem = Movie | TVShow
+
+/** Details responses carry `genres` instead of `genre_ids`. */
+export type MediaDetails = MediaItem
 
 export interface Genre {
   id: number
@@ -41,26 +53,16 @@ export interface GenreList {
   genres: Genre[]
 }
 
-export interface DiscoverResponse {
+export interface PagedResponse<T> {
   page: number
-  results: (Movie | TVShow)[]
+  results: T[]
   total_pages: number
   total_results: number
 }
 
-export interface TrendingResponse {
-  page: number
-  results: MediaItem[]
-  total_pages: number
-  total_results: number
-}
-
-export interface SearchResponse {
-  page: number
-  results: (Movie | TVShow)[]
-  total_pages: number
-  total_results: number
-}
+export type DiscoverResponse = PagedResponse<MediaItem>
+export type TrendingResponse = PagedResponse<MediaItem>
+export type SearchResponse = PagedResponse<MediaItem>
 
 export interface Credits {
   cast?: CastMember[]
@@ -71,6 +73,13 @@ export interface CastMember {
   name: string
   character: string
   profile_path: string | null
+}
+
+export interface Video {
+  key: string
+  site: string
+  type: string
+  official?: boolean
 }
 
 export interface RankingItem {

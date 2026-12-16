@@ -1,51 +1,42 @@
 import { Link } from 'react-router-dom'
 import { Star } from 'lucide-react'
-import { getImageUrl } from '@/lib/api'
-import type { Movie, TVShow } from '@/types'
+import { useI18n } from '@/i18n/context'
+import { isMovie, releaseYear } from '@/lib/media'
+import { TmdbImage } from './TmdbImage'
+import type { MediaItem } from '@/types'
 
-interface PosterCardProps {
-  item: Movie | TVShow
-  onClick?: () => void
-}
-
-function isMovie(item: Movie | TVShow): item is Movie {
-  return 'title' in item
-}
-
-export function PosterCard({ item, onClick }: PosterCardProps) {
-  const isMovieItem = isMovie(item)
-  const title = isMovieItem ? item.title : item.name
-  const dateStr = isMovieItem ? item.release_date : item.first_air_date
-  const year = dateStr ? dateStr.split('-')[0] : 'N/A'
-  const posterUrl = getImageUrl(item.poster_path, 'w342')
-  const mediaType = isMovieItem ? 'movie' : 'tv'
+export function PosterCard({ item }: { item: MediaItem }) {
+  const { t } = useI18n()
+  const title = isMovie(item) ? item.title : item.name
+  const year = releaseYear(item)
+  const mediaType = isMovie(item) ? 'movie' : 'tv'
 
   return (
     <Link
       to={`/details/${mediaType}/${item.id}`}
-      onClick={onClick}
-      className="group block rounded-lg overflow-hidden bg-slate-800 shadow-lg hover:shadow-xl transition transform hover:scale-105"
+      className="group block overflow-hidden rounded-lg bg-slate-800 shadow-lg transition hover:-translate-y-1 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light"
     >
       <div className="aspect-[2/3] overflow-hidden bg-slate-700">
-        {posterUrl ? (
-          <img src={posterUrl} alt={title} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-slate-400">
-            <span className="text-sm">No poster</span>
-          </div>
-        )}
+        <TmdbImage
+          path={item.poster_path}
+          size="w342"
+          alt={title}
+          fallbackText={t('common.noPoster')}
+          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+          fallbackClassName="h-full w-full"
+        />
       </div>
 
       <div className="p-3 md:p-4">
-        <h3 className="font-semibold text-sm md:text-base line-clamp-2 mb-2">{title}</h3>
+        <h3 className="mb-2 line-clamp-2 text-sm font-semibold md:text-base">{title}</h3>
 
         <div className="flex items-center justify-between text-xs md:text-sm">
-          <span className="text-slate-400">{year}</span>
+          <span className="text-slate-400">{year || t('common.na')}</span>
 
-          <div className="flex items-center gap-1 bg-amber-500/20 text-amber-300 px-2 py-1 rounded">
-            <Star size={14} fill="currentColor" />
-            <span className="font-semibold">{item.vote_average.toFixed(1)}</span>
-          </div>
+          <span className="flex items-center gap-1 rounded bg-amber-500/20 px-2 py-1 text-amber-300">
+            <Star size={14} fill="currentColor" aria-hidden />
+            <span className="font-semibold">{item.vote_count > 0 ? item.vote_average.toFixed(1) : '–'}</span>
+          </span>
         </div>
       </div>
     </Link>
